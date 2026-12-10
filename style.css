@@ -203,3 +203,8 @@ details summary { cursor: pointer; }
 .mcal .empty-cell { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .week-row { padding: 7px 0; border-top: 1px solid var(--line); }
 .hb { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
+.pick-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.pick-row:first-child { border-top: 0; }
+.pick-row input { width: 20px; height: 20px; flex: none; }
+.pick-row .bar { width: 5px; align-self: stretch; border-radius: 3px; flex: none; }
+#plist { max-height: 45vh; overflow-y: auto; }

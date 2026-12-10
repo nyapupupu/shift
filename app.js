@@ -161,7 +161,7 @@ function viewCalendar() {
         <div class="stat"><div class="k">交通費</div><div class="v">${yen(transport)}</div></div>
       </div>
       <div class="muted small" style="margin-top:6px">${count}回・${hm(minutes)}　合計 ${yen(wage + transport)}</div>
-      <button class="btn sm ghost block" data-act="ics-month" style="margin-top:10px" ${count ? '' : 'disabled'}>📆 ${m}月のシフトを Apple カレンダーに追加</button>
+      <button class="btn sm ghost block" data-act="ics-pick" style="margin-top:10px" ${state.shifts.length ? '' : 'disabled'}>📆 シフトを選んで Apple カレンダーに追加</button>
     </div>
     <button class="fab" data-act="add-shift" aria-label="シフト追加">＋</button>`;
 }
@@ -514,6 +514,7 @@ function viewSettings() {
       </details>
       <button class="btn block" data-act="ics-all" ${state.shifts.length ? '' : 'disabled'}>すべてのシフトを入れ直す（${state.shifts.length}件）</button>
       <button class="btn sub block" data-act="ics-new" style="margin-top:8px" ${unexported().length ? '' : 'disabled'}>まだ追加していないシフトだけ（${unexported().length}件）</button>
+      <button class="btn ghost block" data-act="ics-pick" style="margin-top:8px" ${state.shifts.length ? '' : 'disabled'}>シフトを選んで追加</button>
     </div>
     <div class="card">
       <h2>バックアップ</h2>
@@ -987,8 +988,8 @@ function bindView(view) {
     if (act === 'export') return exportData();
     if (act === 'reload') return location.reload();
     if (act === 'export-unreadable') return download(localStorage.getItem('shiftpay.unreadable') || '', `shift-unreadable-${today()}.json`, 'application/json');
-    if (act === 'ics-month') return exportIcs(state.shifts.filter((s) => s.date.startsWith(ym(ui.calY, ui.calM))), `shift-${ym(ui.calY, ui.calM)}.ics`);
     if (act === 'ics-new') return exportIcs(unexported(), `shift-new-${today()}.ics`);
+    if (act === 'ics-pick') return openIcsPicker(ui.calY, ui.calM);
     if (act === 'ics-all') {
       if (!confirm('iPhone の「バイト」カレンダーを先に削除して、作り直しましたか？\n（残ったままだと、同じ予定が2つずつ入ります）')) return;
       return exportIcs(state.shifts, `shift-all-${today()}.ics`, { skipWarning: true });
@@ -998,6 +999,71 @@ function bindView(view) {
 }
 
 function unexported() { return state.shifts.filter((s) => !s.icsExported); }
+
+/** シフトをチェックで選んで、まとめて Apple カレンダーに追加する。月を移っても選んだものは残る */
+function openIcsPicker(y0, m0) {
+  let [y, m] = [y0, m0];
+  // 最初は「表示中の月で、まだ追加していないシフト」を選んだ状態にする
+  const selected = new Set(state.shifts.filter((s) => s.date.startsWith(ym(y, m)) && !s.icsExported).map((s) => s.id));
+  const draw = (root) => {
+    const list = state.shifts.filter((s) => s.date.startsWith(ym(y, m)))
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.start || '').localeCompare(b.start || ''));
+    $('#plabel', root).textContent = `${y}年${m}月`;
+    $('#plist', root).innerHTML = list.length ? list.map((sh) => `<label class="pick-row">
+        <input type="checkbox" data-id="${sh.id}" ${selected.has(sh.id) ? 'checked' : ''}>
+        <span class="bar" style="background:${shiftColor(sh)}"></span>
+        <span class="grow"><b>${fmtDate(sh.date)}</b> ${esc(shiftName(sh))}
+          <span class="muted small">${sh.start && sh.end ? `${sh.start}〜${sh.end}` : '時間指定なし'}</span></span>
+        ${sh.icsExported ? '<span class="tag done">追加済み</span>' : ''}
+      </label>`).join('') : '<div class="empty">この月のシフトはありません</div>';
+    const n = selected.size;
+    const dup = state.shifts.filter((s) => selected.has(s.id) && s.icsExported).length;
+    $('#pok', root).textContent = `${n}件を追加`;
+    $('#pok', root).disabled = !n;
+    $('#pinfo', root).textContent = n ? `選択中 ${n}件${dup ? `（うち追加済み ${dup}件）` : ''}` : '追加するシフトを選んでください';
+  };
+  openSheet(`<div id="pwrap">
+    <h2>シフトを選んでカレンダーに追加</h2>
+    <div class="monthnav"><button type="button" class="iconbtn" data-m="-1">‹</button><span class="label" id="plabel"></span><button type="button" class="iconbtn" data-m="1">›</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px">
+      <button type="button" class="btn sm sub" data-sel="new">この月の未追加</button>
+      <button type="button" class="btn sm sub" data-sel="all">この月すべて</button>
+      <button type="button" class="btn sm ghost" data-sel="none">選択をすべて解除</button>
+    </div>
+    <div id="plist"></div>
+    <p class="small muted" id="pinfo" style="margin:8px 0 0"></p>
+    <p class="note">ほかの月に移っても、選んだシフトはそのまま残ります。「追加済み」のシフトをもう一度追加すると、カレンダーに同じ予定が2つ入ることがあります。</p>
+    <div class="actions">
+      <button type="button" class="btn ghost" data-act="cancel">閉じる</button>
+      <button type="button" class="btn" id="pok"></button>
+    </div></div>`, (root) => {
+    draw(root);
+    const wrap = $('#pwrap', root);
+    wrap.addEventListener('click', (e) => {
+      const nav = e.target.closest('[data-m]');
+      if (nav) { [y, m] = addMonths(y, m, Number(nav.dataset.m)); return draw(root); }
+      const sel = e.target.closest('[data-sel]');
+      if (sel) {
+        const inMonth = state.shifts.filter((s) => s.date.startsWith(ym(y, m)));
+        if (sel.dataset.sel === 'none') selected.clear();
+        else inMonth.filter((s) => sel.dataset.sel === 'all' || !s.icsExported).forEach((s) => selected.add(s.id));
+        return draw(root);
+      }
+    });
+    wrap.addEventListener('change', (e) => {
+      const id = e.target.dataset?.id;
+      if (!id) return;
+      e.target.checked ? selected.add(id) : selected.delete(id);
+      draw(root);
+    });
+    $('[data-act=cancel]', root).addEventListener('click', closeSheet);
+    $('#pok', root).addEventListener('click', () => {
+      const shifts = state.shifts.filter((s) => selected.has(s.id)).sort((a, b) => a.date.localeCompare(b.date));
+      closeSheet();
+      exportIcs(shifts, `shift-${shifts[0].date}${shifts.length > 1 ? '-' + shifts.at(-1).date : ''}.ics`);
+    });
+  });
+}
 
 function exportIcs(shifts, filename, { skipWarning = false } = {}) {
   if (!shifts.length) return alert('書き出すシフトがありません');

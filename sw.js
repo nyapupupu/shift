@@ -1,7 +1,7 @@
 // オフラインでも開けるようにするサービスワーカー
 // ・ネットにつながるときは新しい版を取りに行く（更新がすぐ反映される）
 // ・圏外や電波が弱いとき（3秒以上かかるとき）は、端末に保存してある版で開く
-const CACHE = 'shiftpay-v10';
+const CACHE = 'shiftpay-v11';
 const ASSETS = ['./', 'index.html', 'style.css', 'app.js', 'calc.js', 'holidays.js', 'ics.js', 'migrate.js', 'manifest.webmanifest', 'icon.svg'];
 const NETWORK_TIMEOUT_MS = 3000;
 // 一度つながらなかったら、しばらくは待たずに保存してある版を使う（ファイルごとに3秒ずつ待たないため）
